@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Belegscanner AT | Austrian Bill Scanner</title>
+<meta name="description" content="Austrian VAT-compliant bill scanner for tax purposes. Scan, organize and export bills to Excel.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f7f6f3;
+    --surface: #ffffff;
+    --border: rgba(0,0,0,0.1);
+    --border-strong: rgba(0,0,0,0.2);
+    --text: #1a1a18;
+    --text-muted: #6b6b67;
+    --text-faint: #9b9b97;
+    --blue: #185FA5;
+    --blue-light: #e6f1fb;
+    --blue-text: #0c447c;
+    --green: #3B6D11;
+    --green-light: #eaf3de;
+    --green-text: #27500a;
+    --amber: #854F0B;
+    --amber-light: #faeeda;
+    --amber-border: #ef9f27;
+    --red: #A32D2D;
+    --red-light: #fcebeb;
+    --radius: 12px;
+    --radius-sm: 8px;
+    --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1a1a18; --surface: #242422; --border: rgba(255,255,255,0.1);
+      --border-strong: rgba(255,255,255,0.2); --text: #f0efe8; --text-muted: #9b9b97;
+      --text-faint: #6b6b67; --blue-light: #042c53; --blue-text: #85b7eb;
+      --green-light: #173404; --green-text: #97c459; --amber-light: #412402; --amber-border: #854F0B;
+      --red-light: #501313;
+    }
+  }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+
+  /* HEADER */
+  .header { background: var(--surface); border-bottom: 0.5px solid var(--border); padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 100; }
+  .header-left { display: flex; align-items: center; gap: 10px; }
+  .header-icon { width: 32px; height: 32px; background: var(--blue); border-radius: 8px; display: flex; align-items: center; justify-content: center; color: white; font-size: 16px; }
+  .header h1 { font-size: 16px; font-weight: 600; }
+  .header-badge { font-size: 11px; background: var(--green-light); color: var(--green-text); padding: 3px 8px; border-radius: 20px; font-weight: 500; }
+
+  /* TABS */
+  .tabs { display: flex; background: var(--surface); border-bottom: 0.5px solid var(--border); overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .tab { flex: 1; min-width: 80px; padding: 12px 8px; font-size: 12px; font-weight: 500; text-align: center; cursor: pointer; border: none; background: none; color: var(--text-muted); border-bottom: 2px solid transparent; transition: all 0.15s; white-space: nowrap; }
+  .tab.active { color: var(--blue); border-bottom-color: var(--blue); }
+
+  /* LAYOUT */
+  .view { display: none; padding: 16px; max-width: 680px; margin: 0 auto; padding-bottom: 40px; }
+  .view.active { display: block; }
+  .card { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 16px; margin-bottom: 12px; box-shadow: var(--shadow); }
+
+  /* DEMO BANNER */
+  .demo-banner { background: var(--amber-light); border: 0.5px solid var(--amber-border); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; }
+  .demo-banner-title { font-size: 13px; font-weight: 600; color: var(--amber); margin-bottom: 4px; }
+  .demo-banner p { font-size: 12px; color: var(--amber); line-height: 1.5; }
+
+  /* SCAN ZONE */
+  .scan-zone { border: 2px dashed var(--border-strong); border-radius: var(--radius); padding: 28px 20px; text-align: center; cursor: pointer; transition: all 0.15s; margin-bottom: 12px; }
+  .scan-zone:hover, .scan-zone.dragover { background: var(--blue-light); border-color: var(--blue); }
+  .scan-zone-icon { font-size: 36px; margin-bottom: 10px; }
+  .scan-zone p { font-size: 14px; color: var(--text-muted); }
+  .scan-zone .sub { font-size: 12px; margin-top: 4px; color: var(--text-faint); }
+
+  .btn-camera { display: block; width: 100%; padding: 15px; background: var(--blue); color: white; border: none; border-radius: var(--radius); font-size: 15px; font-weight: 600; cursor: pointer; margin-bottom: 10px; letter-spacing: 0.01em; }
+  .btn-camera:active { opacity: 0.85; transform: scale(0.99); }
+
+  /* FORM */
+  .preview-img { width: 100%; border-radius: var(--radius-sm); margin-bottom: 14px; max-height: 240px; object-fit: contain; border: 0.5px solid var(--border); background: var(--bg); }
+  .form-label { font-size: 12px; color: var(--text-muted); font-weight: 500; display: block; margin-bottom: 5px; margin-top: 14px; }
+  .form-input { width: 100%; padding: 10px 12px; border: 0.5px solid var(--border-strong); border-radius: var(--radius-sm); font-size: 14px; background: var(--surface); color: var(--text); font-family: inherit; transition: border-color 0.15s; }
+  .form-input:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(24,95,165,0.12); }
+  textarea.form-input { resize: vertical; min-height: 60px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+  .calc-box { background: var(--bg); border-radius: var(--radius-sm); padding: 12px 14px; margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .calc-item { text-align: center; }
+  .calc-item-label { font-size: 10px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px; }
+  .calc-item-value { font-size: 14px; font-weight: 600; color: var(--text); }
+
+  .btn-primary { display: block; width: 100%; padding: 14px; background: var(--blue); color: white; border: none; border-radius: var(--radius); font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 16px; }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-outline { display: block; width: 100%; padding: 11px; background: transparent; color: var(--text-muted); border: 0.5px solid var(--border-strong); border-radius: var(--radius); font-size: 14px; cursor: pointer; margin-top: 8px; }
+
+  /* BILLS LIST */
+  .filters { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .filters select, .filters input { flex: 1; min-width: 100px; padding: 9px 10px; border: 0.5px solid var(--border-strong); border-radius: var(--radius-sm); font-size: 13px; background: var(--surface); color: var(--text); font-family: inherit; }
+  .bill-list { display: flex; flex-direction: column; gap: 8px; }
+  .bill-item { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius); padding: 13px 14px; display: flex; align-items: center; gap: 12px; cursor: pointer; transition: background 0.1s; box-shadow: var(--shadow); }
+  .bill-item:hover { background: var(--blue-light); }
+  .bill-date-block { text-align: center; min-width: 44px; background: var(--bg); border-radius: 8px; padding: 6px 4px; }
+  .bill-day { font-size: 18px; font-weight: 700; line-height: 1; }
+  .bill-mon { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .bill-info { flex: 1; min-width: 0; }
+  .bill-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bill-cat { font-size: 12px; color: var(--text-muted); margin-top: 1px; }
+  .bill-amount { text-align: right; flex-shrink: 0; }
+  .bill-brutto { font-size: 15px; font-weight: 700; }
+  .bill-vat-badge { display: inline-block; font-size: 11px; background: var(--blue-light); color: var(--blue-text); padding: 2px 7px; border-radius: 10px; margin-top: 2px; }
+  .bill-delete { background: none; border: none; color: var(--text-faint); font-size: 18px; cursor: pointer; padding: 4px 6px; flex-shrink: 0; border-radius: 6px; }
+  .bill-delete:hover { color: var(--red); background: var(--red-light); }
+  .empty { text-align: center; padding: 48px 20px; color: var(--text-muted); }
+  .empty-icon { font-size: 40px; margin-bottom: 12px; }
+  .empty p { font-size: 14px; }
+
+  /* EXPORT */
+  .summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .metric { background: var(--surface); border: 0.5px solid var(--border); border-radius: var(--radius-sm); padding: 14px; box-shadow: var(--shadow); }
+  .metric-label { font-size: 11px; color: var(--text-muted); margin-bottom: 5px; line-height: 1.3; }
+  .metric-value { font-size: 20px; font-weight: 700; }
+  .vat-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .vat-table th { text-align: left; font-weight: 500; font-size: 11px; color: var(--text-muted); border-bottom: 0.5px solid var(--border); padding: 6px 8px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .vat-table td { padding: 9px 8px; border-bottom: 0.5px solid var(--border); }
+  .vat-table tr:last-child td { border-bottom: none; }
+  .export-btn { display: block; width: 100%; padding: 15px; background: var(--green); color: white; border: none; border-radius: var(--radius); font-size: 15px; font-weight: 600; cursor: pointer; margin-top: 14px; }
+  .export-btn:active { opacity: 0.85; }
+  .legal-note { background: var(--green-light); border-radius: var(--radius-sm); padding: 12px 14px; font-size: 12px; color: var(--green-text); margin-top: 12px; line-height: 1.6; }
+
+  /* MODAL */
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 200; align-items: flex-end; justify-content: center; }
+  .modal-bg.open { display: flex; }
+  .modal { background: var(--surface); border-radius: var(--radius) var(--radius) 0 0; padding: 20px 16px 36px; width: 100%; max-width: 680px; max-height: 85vh; overflow-y: auto; }
+  .modal-handle { width: 36px; height: 4px; background: var(--border-strong); border-radius: 2px; margin: 0 auto 16px; }
+  .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+  .modal-title { font-size: 16px; font-weight: 600; }
+  .modal-close { background: none; border: none; font-size: 22px; cursor: pointer; color: var(--text-muted); line-height: 1; }
+  .detail-table { width: 100%; font-size: 14px; border-collapse: collapse; }
+  .detail-table tr td:first-child { color: var(--text-muted); padding: 7px 0; width: 45%; }
+  .detail-table tr td:last-child { text-align: right; font-weight: 500; }
+  .detail-table tr.total td { font-weight: 700; font-size: 15px; border-top: 1px solid var(--border); padding-top: 10px; }
+
+  /* TOAST */
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #1a1a18; color: #f0efe8; padding: 10px 20px; border-radius: 20px; font-size: 13px; z-index: 999; opacity: 0; transition: opacity 0.2s; pointer-events: none; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+  .toast.show { opacity: 1; }
+
+  /* HIDDEN INPUTS */
+  #camera-input, #file-input { display: none; }
+
+  /* ANALYZING */
+  .analyzing { text-align: center; padding: 24px; }
+  .spinner { width: 32px; height: 32px; border: 3px solid var(--border); border-top-color: var(--blue); border-radius: 50%; animation: spin 0.75s linear infinite; margin: 0 auto 12px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* SCROLLBAR */
+  ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-track { background: transparent; } ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 2px; }
+
+  /* MONTHS */
+  .section-header { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; padding: 8px 4px 6px; }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="header-left">
+    <div class="header-icon">🧾</div>
+    <h1>Belegscanner AT</h1>
+  </div>
+  <span class="header-badge">USt-konform</span>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" onclick="switchTab('scan')">📷 Scan</button>
+  <button class="tab" onclick="switchTab('list')">📋 Belege</button>
+  <button class="tab" onclick="switchTab('export')">📊 Export</button>
+  <button class="tab" onclick="switchTab('info')">ℹ️ Info</button>
+</nav>
+
+<input type="file" id="camera-input" accept="image/*" capture="environment">
+<input type="file" id="file-input" accept="image/*">
+<div class="toast" id="toast"></div>
+
+<!-- ═══════════════ SCAN TAB ═══════════════ -->
+<div class="view active" id="view-scan">
+  <div class="demo-banner">
+    <div class="demo-banner-title">🤖 Demo-Modus / Demo Mode</div>
+    <p>Diese Version läuft ohne API-Key. Bitte Belegdaten manuell eingeben.<br>
+    This version runs without an API key. Please enter bill data manually.</p>
+  </div>
+
+  <div id="capture-section">
+    <button class="btn-camera" onclick="document.getElementById('camera-input').click()">
+      📷 Foto aufnehmen / Take Photo
+    </button>
+    <div class="scan-zone" id="scan-zone" onclick="document.getElementById('file-input').click()">
+      <div class="scan-zone-icon">📄</div>
+      <p>Belegbild hochladen / Upload bill image</p>
+      <p class="sub">JPG, PNG · Tippen zum Auswählen / Tap to select</p>
+    </div>
+    <div style="text-align:center;margin-top:8px;">
+      <button class="btn-outline" onclick="openFormEmpty()" style="display:inline-block;width:auto;padding:9px 20px;font-size:13px;">
+        ✏️ Ohne Foto eingeben / Enter without photo
+      </button>
+    </div>
+  </div>
+
+  <div id="form-section" style="display:none;">
+    <div id="preview-wrap"></div>
+    <div id="analyzing" class="analyzing" style="display:none;">
+      <div class="spinner"></div>
+      <p style="font-size:13px;color:var(--text-muted);">Bild wird verarbeitet...</p>
+    </div>
+    <div id="bill-form" class="card">
+      <div class="row2">
+        <div>
+          <label class="form-label">Datum / Date *</label>
+          <input class="form-input" type="date" id="f-date">
+        </div>
+        <div>
+          <label class="form-label">Geschäft / Store *</label>
+          <input class="form-input" type="text" id="f-name" placeholder="z.B. REWE, BP...">
+        </div>
+      </div>
+      <div>
+        <label class="form-label">Kategorie / Category</label>
+        <input class="form-input" type="text" id="f-category" placeholder="z.B. Büromaterial, Bewirtung, Reise...">
+      </div>
+      <div class="row2">
+        <div>
+          <label class="form-label">Bruttobetrag / Gross (€) *</label>
+          <input class="form-input" type="number" id="f-brutto" step="0.01" min="0" placeholder="0.00" oninput="calcFromBrutto()">
+        </div>
+        <div>
+          <label class="form-label">USt-Satz / VAT rate *</label>
+          <select class="form-input" id="f-vat" onchange="calcFromBrutto()">
+            <option value="20">20% – Normalsteuersatz</option>
+            <option value="13">13% – Zwischensteuersatz</option>
+            <option value="10">10% – Ermäßigter Steuersatz</option>
+            <option value="0">0% – steuerfrei</option>
+          </select>
+        </div>
+      </div>
+      <div class="calc-box" id="calc-box">
+        <div class="calc-item">
+          <div class="calc-item-label">Netto</div>
+          <div class="calc-item-value" id="d-net">—</div>
+        </div>
+        <div class="calc-item">
+          <div class="calc-item-label">USt</div>
+          <div class="calc-item-value" id="d-vat">—</div>
+        </div>
+        <div class="calc-item">
+          <div class="calc-item-label">Brutto</div>
+          <div class="calc-item-value" id="d-brutto">—</div>
+        </div>
+      </div>
+      <div>
+        <label class="form-label">Notiz / Note (optional)</label>
+        <textarea class="form-input" id="f-note" placeholder="Zusätzliche Infos..."></textarea>
+      </div>
+      <button class="btn-primary" onclick="saveBill()">✓ Beleg speichern / Save Bill</button>
+      <button class="btn-outline" onclick="resetScan()">Abbrechen / Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════ LIST TAB ═══════════════ -->
+<div class="view" id="view-list">
+  <div class="filters">
+    <select id="filter-year" onchange="renderList()">
+      <option value="">Alle Jahre</option>
+    </select>
+    <select id="filter-quarter" onchange="renderList()">
+      <option value="">Alle Quartale</option>
+      <option value="1">Q1 Jan–Mär</option>
+      <option value="2">Q2 Apr–Jun</option>
+      <option value="3">Q3 Jul–Sep</option>
+      <option value="4">Q4 Okt–Dez</option>
+    </select>
+    <input class="form-input" type="text" id="filter-search" placeholder="🔍 Suche..." oninput="renderList()" style="flex:2;">
+  </div>
+  <div class="bill-list" id="bill-list"></div>
+</div>
+
+<!-- ═══════════════ EXPORT TAB ═══════════════ -->
+<div class="view" id="view-export">
+  <div class="summary-grid" id="summary-grid"></div>
+  <div class="card">
+    <p style="font-size:13px;font-weight:600;margin-bottom:10px;">USt-Übersicht nach Steuersatz / VAT breakdown by rate</p>
+    <table class="vat-table">
+      <thead><tr><th>Steuersatz</th><th>Netto (€)</th><th>USt (€)</th><th>Brutto (€)</th></tr></thead>
+      <tbody id="vat-summary"></tbody>
+    </table>
+  </div>
+  <div class="card" style="margin-top:0;">
+    <label class="form-label" style="margin-top:0;">Exportjahr / Export year</label>
+    <select class="form-input" id="export-year"></select>
+    <p style="font-size:11px;color:var(--text-muted);margin-top:8px;line-height:1.5;">
+      Das Excel enthält je Quartal ein separates Tabellenblatt (Q1–Q4) plus eine Übersicht.<br>
+      The Excel file contains one sheet per quarter (Q1–Q4) plus a summary sheet.
+    </p>
+  </div>
+  <button class="export-btn" onclick="exportExcel()">📥 Excel exportieren / Export Excel</button>
+  <div class="legal-note">
+    ✅ <strong>AT-Konformität:</strong> Spalten entsprechen §11 UStG (Datum, Leistender, Nettobetrag, USt-Satz, USt-Betrag, Bruttobetrag). Alle Daten werden ausschließlich lokal gespeichert (localStorage). Keine Cloud-Übertragung.
+  </div>
+</div>
+
+<!-- ═══════════════ INFO TAB ═══════════════ -->
+<div class="view" id="view-info">
+  <div class="card">
+    <p style="font-size:15px;font-weight:600;margin-bottom:10px;">🇦🇹 Rechtliche Grundlagen</p>
+    <p style="font-size:13px;color:var(--text-muted);line-height:1.7;">
+      Diese App hilft bei der Belegerfassung nach österreichischem Umsatzsteuergesetz (UStG 1994).
+      Die Spalten im Excel-Export entsprechen den Pflichtangaben gem. <strong>§11 UStG</strong>:
+    </p>
+    <ul style="font-size:13px;color:var(--text-muted);line-height:1.9;margin-top:10px;padding-left:18px;">
+      <li>Datum der Lieferung/Leistung</li>
+      <li>Name des Leistenden (Geschäft)</li>
+      <li>Entgelt (Nettobetrag)</li>
+      <li>Steuersatz (20%, 13%, 10%, 0%)</li>
+      <li>Steuerbetrag (USt-Betrag)</li>
+      <li>Gesamtbetrag (Bruttobetrag)</li>
+    </ul>
+  </div>
+  <div class="card">
+    <p style="font-size:15px;font-weight:600;margin-bottom:10px;">🔒 Datenschutz / Data Privacy</p>
+    <p style="font-size:13px;color:var(--text-muted);line-height:1.7;">
+      Alle Daten (Belege, Fotos) werden <strong>ausschließlich lokal</strong> in Ihrem Browser (localStorage) gespeichert. Es erfolgt keine Übertragung an Server oder Cloud-Dienste. Die Daten bleiben auf Ihrem Gerät.
+    </p>
+    <p style="font-size:13px;color:var(--text-muted);line-height:1.7;margin-top:8px;">
+      All data (bills, photos) is stored <strong>exclusively locally</strong> in your browser (localStorage). No data is transmitted to servers or cloud services.
+    </p>
+  </div>
+  <div class="card">
+    <p style="font-size:15px;font-weight:600;margin-bottom:10px;">📱 Mobile-Nutzung</p>
+    <p style="font-size:13px;color:var(--text-muted);line-height:1.7;">
+      Tippen Sie auf "Zum Startbildschirm hinzufügen" (iOS Safari) oder "App installieren" (Android Chrome) um die App wie eine native App zu nutzen.
+    </p>
+  </div>
+  <div class="card">
+    <p style="font-size:13px;color:var(--text-faint);line-height:1.6;">
+      Built with ❤️ as an AI Mastery project · Mindvalley · 2025<br>
+      Austrian VAT rates: 20% Normalsteuersatz · 13% Zwischensteuersatz · 10% ermäßigt · 0% steuerfrei
+    </p>
+  </div>
+</div>
+
+<!-- DETAIL MODAL -->
+<div class="modal-bg" id="detail-modal">
+  <div class="modal">
+    <div class="modal-handle"></div>
+    <div class="modal-header">
+      <span class="modal-title" id="modal-title"></span>
+      <button class="modal-close" onclick="closeModal()">×</button>
+    </div>
+    <div id="modal-body"></div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'at_belege_v2';
+let bills = [];
+let currentImage = null;
+
+// ── Init ──
+function init() {
+  try { bills = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch(e) { bills = []; }
+  updateYearFilters();
+}
+
+function saveBills() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(bills));
+}
+
+// ── Tabs ──
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', ['scan','list','export','info'][i] === tab));
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.getElementById('view-' + tab).classList.add('active');
+  if (tab === 'list') renderList();
+  if (tab === 'export') renderExport();
+}
+
+// ── Image capture ──
+document.getElementById('camera-input').onchange = e => handleFile(e.target.files[0]);
+document.getElementById('file-input').onchange = e => handleFile(e.target.files[0]);
+
+function handleFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    currentImage = e.target.result;
+    showFormWithImage(currentImage);
+  };
+  reader.readAsDataURL(file);
+}
+
+function showFormWithImage(src) {
+  document.getElementById('capture-section').style.display = 'none';
+  document.getElementById('form-section').style.display = 'block';
+  const pw = document.getElementById('preview-wrap');
+  pw.innerHTML = src ? `<img src="${src}" class="preview-img" alt="Beleg">` : '';
+  document.getElementById('f-date').value = new Date().toISOString().slice(0,10);
+  calcFromBrutto();
+}
+
+function openFormEmpty() {
+  currentImage = null;
+  showFormWithImage(null);
+}
+
+// ── Calculation ──
+function calcFromBrutto() {
+  const brutto = parseFloat(document.getElementById('f-brutto').value) || 0;
+  const vat = parseInt(document.getElementById('f-vat').value) || 0;
+  const netto = vat === 0 ? brutto : brutto / (1 + vat / 100);
+  const vatAmt = brutto - netto;
+  document.getElementById('d-net').textContent = brutto ? netto.toFixed(2) + ' €' : '—';
+  document.getElementById('d-vat').textContent = brutto ? vatAmt.toFixed(2) + ' €' : '—';
+  document.getElementById('d-brutto').textContent = brutto ? brutto.toFixed(2) + ' €' : '—';
+}
+
+// ── Save bill ──
+function saveBill() {
+  const date = document.getElementById('f-date').value;
+  const name = document.getElementById('f-name').value.trim();
+  const bruttoStr = document.getElementById('f-brutto').value;
+  if (!date || !name || !bruttoStr) {
+    showToast('⚠️ Datum, Name und Betrag sind Pflichtfelder');
+    return;
+  }
+  const brutto = parseFloat(bruttoStr);
+  const vat = parseInt(document.getElementById('f-vat').value);
+  const netto = vat === 0 ? brutto : brutto / (1 + vat / 100);
+  const vatAmount = brutto - netto;
+  const bill = {
+    id: Date.now(),
+    date,
+    name,
+    category: document.getElementById('f-category').value.trim(),
+    netto: +netto.toFixed(2),
+    vat_rate: vat,
+    vat_amount: +vatAmount.toFixed(2),
+    brutto: +brutto.toFixed(2),
+    note: document.getElementById('f-note').value.trim(),
+    image: currentImage
+  };
+  bills.unshift(bill);
+  saveBills();
+  updateYearFilters();
+  showToast('✓ Beleg gespeichert!');
+  resetScan();
+}
+
+function resetScan() {
+  currentImage = null;
+  document.getElementById('capture-section').style.display = 'block';
+  document.getElementById('form-section').style.display = 'none';
+  document.getElementById('preview-wrap').innerHTML = '';
+  ['f-date','f-name','f-category','f-brutto','f-note'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('f-vat').selectedIndex = 0;
+  ['d-net','d-vat','d-brutto'].forEach(id => document.getElementById(id).textContent = '—');
+  document.getElementById('camera-input').value = '';
+  document.getElementById('file-input').value = '';
+}
+
+// ── Helpers ──
+function getQuarter(d) { return Math.ceil(parseInt(d.slice(5,7)) / 3); }
+
+function formatDateDE(d) {
+  if (!d) return '';
+  const [y, m, day] = d.split('-');
+  return `${day}.${m}.${y}`;
+}
+
+const MONTHS_DE = ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+
+function esc(s) {
+  return (s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Year filters ──
+function updateYearFilters() {
+  const years = [...new Set(bills.map(b => b.date.slice(0,4)))].sort().reverse();
+  const opts = '<option value="">Alle Jahre / All years</option>' + years.map(y => `<option value="${y}">${y}</option>`).join('');
+  document.getElementById('filter-year').innerHTML = opts;
+  document.getElementById('export-year').innerHTML = opts;
+}
+
+// ── Render list ──
+function renderList() {
+  const yr = document.getElementById('filter-year').value;
+  const qr = document.getElementById('filter-quarter').value;
+  const search = (document.getElementById('filter-search').value || '').toLowerCase();
+
+  let filtered = bills.filter(b => {
+    if (yr && !b.date.startsWith(yr)) return false;
+    if (qr && getQuarter(b.date) !== parseInt(qr)) return false;
+    if (search && !b.name.toLowerCase().includes(search) && !(b.category||'').toLowerCase().includes(search)) return false;
+    return true;
+  }).sort((a,b) => b.date.localeCompare(a.date));
+
+  const list = document.getElementById('bill-list');
+  if (!filtered.length) {
+    list.innerHTML = '<div class="empty"><div class="empty-icon">📂</div><p>Keine Belege gefunden.<br>No bills found.</p></div>';
+    return;
+  }
+
+  list.innerHTML = filtered.map(b => {
+    const [y, m, d] = b.date.split('-');
+    return `
+    <div class="bill-item" onclick="showDetail(${b.id})">
+      <div class="bill-date-block">
+        <div class="bill-day">${d}</div>
+        <div class="bill-mon">${MONTHS_DE[parseInt(m)-1]} ${y.slice(2)}</div>
+      </div>
+      <div class="bill-info">
+        <div class="bill-name">${esc(b.name)}</div>
+        <div class="bill-cat">${esc(b.category) || '<span style="color:var(--text-faint)">—</span>'}</div>
+      </div>
+      <div class="bill-amount">
+        <div class="bill-brutto">${b.brutto.toFixed(2)} €</div>
+        <span class="bill-vat-badge">USt ${b.vat_rate}%</span>
+      </div>
+      <button class="bill-delete" onclick="event.stopPropagation();deleteBill(${b.id})" title="Löschen / Delete">×</button>
+    </div>`;
+  }).join('');
+}
+
+// ── Detail modal ──
+function showDetail(id) {
+  const b = bills.find(x => x.id === id);
+  if (!b) return;
+  document.getElementById('modal-title').textContent = b.name;
+  document.getElementById('modal-body').innerHTML = `
+    ${b.image ? `<img src="${b.image}" style="width:100%;border-radius:var(--radius-sm);margin-bottom:14px;max-height:220px;object-fit:contain;border:0.5px solid var(--border);">` : ''}
+    <table class="detail-table">
+      <tr><td>Datum</td><td>${formatDateDE(b.date)}</td></tr>
+      <tr><td>Kategorie</td><td>${esc(b.category) || '—'}</td></tr>
+      <tr><td>Nettobetrag</td><td>${b.netto.toFixed(2)} €</td></tr>
+      <tr><td>USt-Satz</td><td>${b.vat_rate}%</td></tr>
+      <tr><td>USt-Betrag</td><td>${b.vat_amount.toFixed(2)} €</td></tr>
+      <tr class="total"><td>Bruttobetrag</td><td>${b.brutto.toFixed(2)} €</td></tr>
+      ${b.note ? `<tr><td style="vertical-align:top;padding-top:10px;">Notiz</td><td style="padding-top:10px;">${esc(b.note)}</td></tr>` : ''}
+    </table>
+    <button class="btn-outline" style="margin-top:16px;color:var(--red);" onclick="deleteBill(${b.id});closeModal();">🗑 Löschen / Delete</button>
+  `;
+  document.getElementById('detail-modal').classList.add('open');
+}
+
+function closeModal() { document.getElementById('detail-modal').classList.remove('open'); }
+document.getElementById('detail-modal').onclick = e => { if (e.target === document.getElementById('detail-modal')) closeModal(); };
+
+function deleteBill(id) {
+  if (!confirm('Beleg löschen? / Delete bill?')) return;
+  bills = bills.filter(b => b.id !== id);
+  saveBills();
+  renderList();
+  updateYearFilters();
+  showToast('Beleg gelöscht / Bill deleted');
+}
+
+// ── Export render ──
+function renderExport() {
+  const totals = { net:0, vat:0, brutto:0, count: bills.length };
+  const vatMap = {};
+  bills.forEach(b => {
+    totals.net += b.netto; totals.vat += b.vat_amount; totals.brutto += b.brutto;
+    if (!vatMap[b.vat_rate]) vatMap[b.vat_rate] = {net:0,vat:0,brutto:0,count:0};
+    vatMap[b.vat_rate].net += b.netto;
+    vatMap[b.vat_rate].vat += b.vat_amount;
+    vatMap[b.vat_rate].brutto += b.brutto;
+    vatMap[b.vat_rate].count++;
+  });
+  document.getElementById('summary-grid').innerHTML = `
+    <div class="metric"><div class="metric-label">Belege gesamt<br>Total bills</div><div class="metric-value">${totals.count}</div></div>
+    <div class="metric"><div class="metric-label">Brutto gesamt<br>Total gross</div><div class="metric-value">${totals.brutto.toFixed(2)} €</div></div>
+    <div class="metric"><div class="metric-label">Netto gesamt<br>Total net</div><div class="metric-value">${totals.net.toFixed(2)} €</div></div>
+    <div class="metric"><div class="metric-label">USt gesamt<br>Total VAT</div><div class="metric-value">${totals.vat.toFixed(2)} €</div></div>
+  `;
+  const vatRows = Object.entries(vatMap).sort((a,b) => parseInt(b[0])-parseInt(a[0])).map(([rate, v]) =>
+    `<tr>
+      <td><strong>${rate}%</strong></td>
+      <td>${v.net.toFixed(2)}</td>
+      <td>${v.vat.toFixed(2)}</td>
+      <td><strong>${v.brutto.toFixed(2)}</strong></td>
+    </tr>`
+  ).join('');
+  document.getElementById('vat-summary').innerHTML = vatRows ||
+    '<tr><td colspan="4" style="color:var(--text-faint);text-align:center;padding:12px;">Keine Belege / No bills</td></tr>';
+  updateYearFilters();
+}
+
+// ── Excel export ──
+function exportExcel() {
+  const yr = document.getElementById('export-year').value;
+  let filtered = yr ? bills.filter(b => b.date.startsWith(yr)) : bills;
+  if (!filtered.length) { showToast('⚠️ Keine Belege zum Exportieren'); return; }
+  filtered = filtered.slice().sort((a,b) => a.date.localeCompare(b.date));
+
+  const wb = XLSX.utils.book_new();
+  const qDefs = [
+    { q:1, label:'Q1 Jän–Mär', months:'Jänner – März' },
+    { q:2, label:'Q2 Apr–Jun', months:'April – Juni' },
+    { q:3, label:'Q3 Jul–Sep', months:'Juli – September' },
+    { q:4, label:'Q4 Okt–Dez', months:'Oktober – Dezember' }
+  ];
+  const COL_WIDTHS = [{wch:12},{wch:30},{wch:14},{wch:12},{wch:14},{wch:14},{wch:20},{wch:30}];
+  const HEADER = ['Datum','Geschäft / Name','Netto (€)','USt-Satz (%)','USt (€)','Brutto (€)','Kategorie','Notiz'];
+
+  let hasAny = false;
+  qDefs.forEach(({ q, label }) => {
+    const qBills = filtered.filter(b => getQuarter(b.date) === q);
+    if (!qBills.length) return;
+    hasAny = true;
+    const rows = qBills.map(b => [
+      formatDateDE(b.date), b.name,
+      b.netto, b.vat_rate, b.vat_amount, b.brutto,
+      b.category || '', b.note || ''
+    ]);
+    const totalNet   = +qBills.reduce((s,b) => s+b.netto,0).toFixed(2);
+    const totalVat   = +qBills.reduce((s,b) => s+b.vat_amount,0).toFixed(2);
+    const totalBrutto= +qBills.reduce((s,b) => s+b.brutto,0).toFixed(2);
+    rows.push([]);
+    rows.push(['SUMME / TOTAL', `${qBills.length} Belege`, totalNet, '', totalVat, totalBrutto, '', '']);
+    const ws = XLSX.utils.aoa_to_sheet([HEADER, ...rows]);
+    ws['!cols'] = COL_WIDTHS;
+    XLSX.utils.book_append_sheet(wb, ws, (yr ? yr + ' ' : '') + label);
+  });
+
+  // Summary sheet
+  const summaryRows = [
+    ['Belegübersicht / Bill Summary', yr || 'Alle Jahre'],
+    [],
+    ['Quartal','Anzahl Belege','Netto (€)','USt (€)','Brutto (€)']
+  ];
+  let grandNet=0, grandVat=0, grandBrutto=0, grandCount=0;
+  qDefs.forEach(({ q, label }) => {
+    const qBills = filtered.filter(b => getQuarter(b.date) === q);
+    if (!qBills.length) return;
+    const n=+qBills.reduce((s,b)=>s+b.netto,0).toFixed(2);
+    const v=+qBills.reduce((s,b)=>s+b.vat_amount,0).toFixed(2);
+    const br=+qBills.reduce((s,b)=>s+b.brutto,0).toFixed(2);
+    summaryRows.push([label, qBills.length, n, v, br]);
+    grandNet+=n; grandVat+=v; grandBrutto+=br; grandCount+=qBills.length;
+  });
+  summaryRows.push([]);
+  summaryRows.push(['GESAMT / TOTAL', grandCount, +grandNet.toFixed(2), +grandVat.toFixed(2), +grandBrutto.toFixed(2)]);
+  const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+  wsSummary['!cols'] = [{wch:20},{wch:14},{wch:14},{wch:14},{wch:14}];
+  XLSX.utils.book_append_sheet(wb, wsSummary, 'Übersicht');
+
+  const fname = `Belege_${yr || 'Alle'}_AT_UStG.xlsx`;
+  XLSX.writeFile(wb, fname);
+  showToast('✅ Excel exportiert: ' + fname);
+}
+
+// ── Toast ──
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+init();
+</script>
+</body>
+</html>
